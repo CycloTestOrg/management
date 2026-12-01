@@ -18,13 +18,13 @@ Edit [`teams.yaml`](./teams.yaml), open a Pull Request to preview the `terraform
 
 ## YAML Schema (`teams.yaml`)
 
-Currently declares two root-level teams (`team01` and `team02`) with member and repository assignments:
+Currently declares root-level teams (`team01`, `team02`, `team03`) and nested subteams (`subteam01` under `team03`):
 
 ```yaml
 teams:
   team01:
     description: "Root-level team 01"
-    privacy: closed # "closed" or "secret"
+    privacy: closed # "closed" or "secret" (must be "closed" if subteams are defined)
     maintainers: [] # GitHub usernames (must be active org members)
     members: # GitHub usernames (must be active org members; org owners belong under maintainers)
       - MarcAureleCoste
@@ -39,6 +39,23 @@ teams:
       - 8p2e8mik
     repositories:
       repo-test-02: push
+
+  team03:
+    description: "Root-level team 03"
+    privacy: closed
+    maintainers: []
+    members:
+      - MarcAureleCoste
+    repositories:
+      repo-test-03: push
+    subteams:
+      subteam01:
+        description: "Subteam 01 under team03"
+        privacy: closed # GitHub requires child teams to be "closed"
+        maintainers: []
+        members:
+          - 8p2e8mik
+        repositories: {} # inherits parent team repository permissions automatically
 ```
 
 Terraform automatically verifies via `data "github_membership"` that every username is already an **active** member of `CycloTestOrg` (and prevents assigning an Org Owner to `members`, which GitHub would force back to `maintainer`).

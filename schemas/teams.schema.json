@@ -2,63 +2,126 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/CycloTestOrg/management/schemas/teams.schema.json",
   "title": "GitHub Organization Teams Configuration",
-  "description": "Declarative schema for managing GitHub teams, team memberships, and repository permissions.",
+  "description": "Declarative schema for managing GitHub root teams, subteams, team memberships, and repository permissions.",
   "type": "object",
   "required": ["teams"],
   "additionalProperties": false,
   "properties": {
     "teams": {
       "type": "object",
-      "description": "Map of team display names to their configuration.",
+      "description": "Map of root-level team display names to their configuration.",
       "additionalProperties": {
-        "type": "object",
-        "additionalProperties": false,
+        "$ref": "#/$defs/rootTeam"
+      }
+    }
+  },
+  "$defs": {
+    "usernameList": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$"
+      },
+      "uniqueItems": true,
+      "default": []
+    },
+    "repositoryPermissions": {
+      "type": "object",
+      "description": "Map of repository name (within the organization) to permission level.",
+      "additionalProperties": {
+        "type": "string",
+        "enum": ["pull", "triage", "push", "maintain", "admin"]
+      },
+      "default": {}
+    },
+    "subteam": {
+      "type": "object",
+      "description": "Child team nested under a root-level team. GitHub requires child teams to have 'closed' privacy.",
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": "string",
+          "description": "Short description shown on the team's GitHub page.",
+          "default": ""
+        },
+        "privacy": {
+          "type": "string",
+          "enum": ["closed"],
+          "description": "Subteam visibility (GitHub requires child teams to be 'closed').",
+          "default": "closed"
+        },
+        "notification_setting": {
+          "type": "string",
+          "enum": ["notifications_enabled", "notifications_disabled"],
+          "description": "Whether @team mentions send notifications to members.",
+          "default": "notifications_enabled"
+        },
+        "maintainers": {
+          "$ref": "#/$defs/usernameList",
+          "description": "GitHub usernames assigned the team 'maintainer' role."
+        },
+        "members": {
+          "$ref": "#/$defs/usernameList",
+          "description": "GitHub usernames assigned the team 'member' role."
+        },
+        "repositories": {
+          "$ref": "#/$defs/repositoryPermissions"
+        }
+      }
+    },
+    "rootTeam": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": "string",
+          "description": "Short description shown on the team's GitHub page.",
+          "default": ""
+        },
+        "privacy": {
+          "type": "string",
+          "enum": ["closed", "secret"],
+          "description": "Team visibility: 'closed' (visible to all org members) or 'secret' (cannot have subteams).",
+          "default": "closed"
+        },
+        "notification_setting": {
+          "type": "string",
+          "enum": ["notifications_enabled", "notifications_disabled"],
+          "description": "Whether @team mentions send notifications to members.",
+          "default": "notifications_enabled"
+        },
+        "maintainers": {
+          "$ref": "#/$defs/usernameList",
+          "description": "GitHub usernames assigned the team 'maintainer' role."
+        },
+        "members": {
+          "$ref": "#/$defs/usernameList",
+          "description": "GitHub usernames assigned the team 'member' role."
+        },
+        "repositories": {
+          "$ref": "#/$defs/repositoryPermissions"
+        },
+        "subteams": {
+          "type": "object",
+          "description": "Map of child team display names nested under this root team.",
+          "additionalProperties": {
+            "$ref": "#/$defs/subteam"
+          },
+          "default": {}
+        }
+      },
+      "if": {
         "properties": {
-          "description": {
-            "type": "string",
-            "description": "Short description shown on the team's GitHub page.",
-            "default": ""
-          },
+          "subteams": {
+            "minProperties": 1
+          }
+        },
+        "required": ["subteams"]
+      },
+      "then": {
+        "properties": {
           "privacy": {
-            "type": "string",
-            "enum": ["closed", "secret"],
-            "description": "Team visibility: 'closed' (visible to all org members) or 'secret'.",
-            "default": "closed"
-          },
-          "notification_setting": {
-            "type": "string",
-            "enum": ["notifications_enabled", "notifications_disabled"],
-            "description": "Whether @team mentions send notifications to members.",
-            "default": "notifications_enabled"
-          },
-          "maintainers": {
-            "type": "array",
-            "description": "GitHub usernames assigned the team 'maintainer' role.",
-            "items": {
-              "type": "string",
-              "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$"
-            },
-            "uniqueItems": true,
-            "default": []
-          },
-          "members": {
-            "type": "array",
-            "description": "GitHub usernames assigned the team 'member' role.",
-            "items": {
-              "type": "string",
-              "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$"
-            },
-            "uniqueItems": true,
-            "default": []
-          },
-          "repositories": {
-            "type": "object",
-            "description": "Map of repository name (within the organization) to permission level.",
-            "additionalProperties": {
-              "type": "string",
-              "enum": ["pull", "triage", "push", "maintain", "admin"]
-            },
-            "default": {}
+            "const": "closed"
           }
         }
       }

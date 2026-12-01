@@ -19,3 +19,20 @@ teams:
       - 8p2e8mik
     repositories:
       repo-test-02: push
+
+  team03:
+    description: "Root-level team 03"
+    privacy: closed
+    maintainers: []
+    members:
+      - MarcAureleCoste
+    repositories:
+      repo-test-03: push
+    subteams:
+      subteam01:
+        description: "Subteam 01 under team03"
+        privacy: closed
+        maintainers: []
+        members:
+          - 8p2e8mik
+        repositories: {}
