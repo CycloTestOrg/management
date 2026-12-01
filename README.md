@@ -8,19 +8,28 @@ Edit [`teams.yaml`](./teams.yaml), open a Pull Request to preview the `terraform
 
 | Path | Purpose |
 | --- | --- |
-| [`teams.yaml`](./teams.yaml) | Source of truth declaring GitHub teams, members, maintainers, and repository permissions |
+| [`teams.yaml`](./teams.yaml) | Source of truth declaring custom repository roles, GitHub teams, subteams, members, maintainers, and repository permissions |
 | [`schemas/teams.schema.json`](./schemas/teams.schema.json) | JSON Schema used for IDE autocomplete and CI validation |
 | [`versions.tf`](./versions.tf) | Terraform & `integrations/github` (`~> 6.0`) provider config + remote backend template |
-| [`variables.tf`](./variables.tf) | Input variables (`github_org`, `teams_file`, `verify_org_membership`) |
-| [`main.tf`](./main.tf) | Decodes `teams.yaml` and manages `github_team`, `github_team_membership`, and `github_team_repository` |
-| [`outputs.tf`](./outputs.tf) | Exposes created team IDs, slugs, and assignment counts |
+| [`variables.tf`](./variables.tf) | Input variables (`github_org`, `teams_file`, `verify_org_membership`, `enable_custom_roles`) |
+| [`main.tf`](./main.tf) | Decodes `teams.yaml` and manages `github_organization_repository_role`, `github_team`, `github_team_membership`, and `github_team_repository` |
+| [`outputs.tf`](./outputs.tf) | Exposes created custom roles, team/subteam IDs, slugs, and assignment counts |
 | [`.github/workflows/terraform.yml`](./.github/workflows/terraform.yml) | CI/CD pipeline: YAML validation, `terraform fmt/validate/plan` on PRs, and `terraform apply` on `main` |
 
 ## YAML Schema (`teams.yaml`)
 
-Currently declares root-level teams (`team01`, `team02`, `team03`) and nested subteams (`subteam01` under `team03`):
+Declares custom repository roles (`custom_roles`, e.g., `reviewer`), root-level teams (`team01`, `team02`, `team03`), and nested subteams (`subteam01` under `team03`):
 
 ```yaml
+custom_roles:
+  reviewer:
+    description: "PR reviewer: can review, comment, request reviews, and triage PRs without pushing or merging code"
+    base_role: read # read | triage | write | maintain
+    permissions:
+      - request_pr_review
+      - add_label
+      - add_assignee
+
 teams:
   team01:
     description: "Root-level team 01"
@@ -28,7 +37,7 @@ teams:
     maintainers: [] # GitHub usernames (must be active org members)
     members: # GitHub usernames (must be active org members; org owners belong under maintainers)
       - MarcAureleCoste
-    repositories: # pull | triage | push | maintain | admin
+    repositories: # pull | triage | push | maintain | admin | <custom_role_name>
       repo-test-01: push
 
   team02:
@@ -60,13 +69,18 @@ teams:
 
 Terraform automatically verifies via `data "github_membership"` that every username is already an **active** member of `CycloTestOrg` (and prevents assigning an Org Owner to `members`, which GitHub would force back to `maintainer`).
 
+### Custom Repository Roles (`enable_custom_roles`)
+GitHub custom repository roles require **GitHub Enterprise Cloud**, so `github_organization_repository_role` creation is gated behind `enable_custom_roles` (default: `false`).
+- Once on GitHub Enterprise Cloud, set repository variable **`ENABLE_CUSTOM_ROLES=true`** (*Settings → Secrets and variables → Actions → Variables*) to create the roles under `custom_roles` and assign them by name in `teams.<name>.repositories`.
+- Note on PR approvals: `base_role: read` permits viewing code, commenting, and submitting Approve / Request Changes reviews without pushing or merging, while binding approvals for branch-protection required reviews require `write` (`push`) access (typically paired with a branch protection rule or ruleset restricting pushes/merges to `main`).
+
 ## Setup Required Before Running CI
 
 ### 1. Add the `ORG_ADMIN_TOKEN` repository secret
 GitHub Actions' built-in `GITHUB_TOKEN` cannot create or manage organization teams. Add a repository secret named **`ORG_ADMIN_TOKEN`** (*Settings → Secrets and variables → Actions*):
 
 - **Fine-grained PAT** (Resource owner: `CycloTestOrg`):
-  - Organization permissions: **Members → Read and write**
+  - Organization permissions: **Members → Read and write** *(plus **Custom repository roles → Read and write** when `ENABLE_CUSTOM_ROLES=true`)*
   - Repository permissions: **Administration → Read and write** *(needed once assigning `repositories`)*
 - *Or* a **Classic PAT** with `admin:org` (and `repo` for private repositories).
 

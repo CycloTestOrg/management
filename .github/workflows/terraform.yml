@@ -58,6 +58,25 @@ jobs:
                   print(f"::error file=teams.yaml::Schema validation error at '{path}': {err.message}")
               sys.exit(1)
 
+          predefined_roles = {"pull", "triage", "push", "maintain", "admin"}
+          custom_roles = set((data.get("custom_roles") or {}).keys())
+          valid_roles = predefined_roles | custom_roles
+
+          ref_errors = []
+          for team_name, team_cfg in (data.get("teams") or {}).items():
+              for repo, perm in (team_cfg.get("repositories") or {}).items():
+                  if perm not in valid_roles:
+                      ref_errors.append(f"teams.{team_name}.repositories.{repo}: unknown role '{perm}'")
+              for sub_name, sub_cfg in (team_cfg.get("subteams") or {}).items():
+                  for repo, perm in (sub_cfg.get("repositories") or {}).items():
+                      if perm not in valid_roles:
+                          ref_errors.append(f"teams.{team_name}.subteams.{sub_name}.repositories.{repo}: unknown role '{perm}'")
+
+          if ref_errors:
+              for msg in ref_errors:
+                  print(f"::error file=teams.yaml::{msg}")
+              sys.exit(1)
+
           print("teams.yaml is valid against schemas/teams.schema.json")
           EOF
 
@@ -93,6 +112,7 @@ jobs:
         if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.action == 'plan')
         env:
           GITHUB_TOKEN: ${{ secrets.ORG_ADMIN_TOKEN }}
+          TF_VAR_enable_custom_roles: ${{ vars.ENABLE_CUSTOM_ROLES || 'false' }}
         run: terraform plan -input=false -no-color
         continue-on-error: true
 
@@ -178,4 +198,5 @@ jobs:
         if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.action == 'apply')
         env:
           GITHUB_TOKEN: ${{ secrets.ORG_ADMIN_TOKEN }}
+          TF_VAR_enable_custom_roles: ${{ vars.ENABLE_CUSTOM_ROLES || 'false' }}
         run: terraform apply -auto-approve -input=false -no-color

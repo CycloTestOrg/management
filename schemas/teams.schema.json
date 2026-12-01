@@ -1,12 +1,20 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/CycloTestOrg/management/schemas/teams.schema.json",
-  "title": "GitHub Organization Teams Configuration",
-  "description": "Declarative schema for managing GitHub root teams, subteams, team memberships, and repository permissions.",
+  "title": "GitHub Organization Teams & Custom Roles Configuration",
+  "description": "Declarative schema for managing GitHub custom repository roles, root teams, subteams, team memberships, and repository permissions.",
   "type": "object",
   "required": ["teams"],
   "additionalProperties": false,
   "properties": {
+    "custom_roles": {
+      "type": "object",
+      "description": "Map of custom repository role names to their definitions (requires GitHub Enterprise Cloud and enable_custom_roles = true).",
+      "additionalProperties": {
+        "$ref": "#/$defs/customRole"
+      },
+      "default": {}
+    },
     "teams": {
       "type": "object",
       "description": "Map of root-level team display names to their configuration.",
@@ -16,6 +24,34 @@
     }
   },
   "$defs": {
+    "customRole": {
+      "type": "object",
+      "description": "Custom organization repository role inheriting a base role plus fine-grained permissions.",
+      "required": ["base_role", "permissions"],
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": "string",
+          "description": "Human-readable description of the custom repository role.",
+          "default": ""
+        },
+        "base_role": {
+          "type": "string",
+          "enum": ["read", "triage", "write", "maintain"],
+          "description": "Predefined GitHub repository role from which this custom role inherits permissions."
+        },
+        "permissions": {
+          "type": "array",
+          "description": "Additional fine-grained GitHub repository permissions granted on top of base_role (at least one required).",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          }
+        }
+      }
+    },
     "usernameList": {
       "type": "array",
       "items": {
@@ -27,10 +63,11 @@
     },
     "repositoryPermissions": {
       "type": "object",
-      "description": "Map of repository name (within the organization) to permission level.",
+      "description": "Map of repository name (within the organization) to a predefined role (pull, triage, push, maintain, admin) or a custom role name defined under custom_roles.",
       "additionalProperties": {
         "type": "string",
-        "enum": ["pull", "triage", "push", "maintain", "admin"]
+        "minLength": 1,
+        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9 _-]{0,61}$"
       },
       "default": {}
     },

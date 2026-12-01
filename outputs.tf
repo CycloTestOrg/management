@@ -1,3 +1,13 @@
+output "custom_roles" {
+  description = "Summary of custom GitHub repository roles managed by Terraform (populated when enable_custom_roles = true)."
+  value = {
+    for name, role in github_organization_repository_role.custom_roles : name => {
+      role_id   = role.role_id
+      base_role = role.base_role
+    }
+  }
+}
+
 output "teams" {
   description = "Summary of root-level GitHub teams managed by Terraform."
   value = {

@@ -1,5 +1,19 @@
 # yaml-language-server: $schema=./schemas/teams.schema.json
-# Declarative GitHub teams configuration for CycloTestOrg.
+# Declarative GitHub custom repository roles and teams configuration for CycloTestOrg.
+
+# Custom repository roles are created when `enable_custom_roles = true`
+# (requires GitHub Enterprise Cloud).
+# Note: `base_role: read` allows viewing code, commenting, and submitting Approve /
+# Request Changes reviews without pushing or merging. Binding approvals for branch
+# protection required reviews still require `write` (`push`) access on GitHub.
+custom_roles:
+  reviewer:
+    description: "PR reviewer: can review, comment, request reviews, and triage PRs without pushing or merging code"
+    base_role: read
+    permissions:
+      - request_pr_review
+      - add_label
+      - add_assignee
 
 teams:
   team01:

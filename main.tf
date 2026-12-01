@@ -1,6 +1,8 @@
 locals {
-  raw_config = yamldecode(file("${path.module}/${var.teams_file}"))
-  root_teams = try(local.raw_config.teams, {})
+  raw_config       = yamldecode(file("${path.module}/${var.teams_file}"))
+  custom_roles     = try(local.raw_config.custom_roles, {})
+  root_teams       = try(local.raw_config.teams, {})
+  predefined_roles = toset(["pull", "triage", "push", "maintain", "admin"])
 
   # Flatten nested subteams into a map keyed by subteam name, recording its parent root team.
   subteams = merge(concat([{}], [
@@ -69,6 +71,16 @@ data "github_membership" "users" {
   username     = each.value
 }
 
+# 0. Custom organization repository roles (requires GitHub Enterprise Cloud)
+resource "github_organization_repository_role" "custom_roles" {
+  for_each = var.enable_custom_roles ? local.custom_roles : {}
+
+  name        = each.key
+  description = try(each.value.description, "")
+  base_role   = each.value.base_role
+  permissions = toset(each.value.permissions)
+}
+
 # 1a. Root-level GitHub teams
 resource "github_team" "teams" {
   for_each = local.root_teams
@@ -117,5 +129,19 @@ resource "github_team_repository" "repositories" {
 
   team_id    = local.all_team_ids[each.value.team_name]
   repository = each.value.repository
-  permission = each.value.permission
+  permission = contains(local.predefined_roles, each.value.permission) ? each.value.permission : (
+    var.enable_custom_roles ? try(github_organization_repository_role.custom_roles[each.value.permission].name, each.value.permission) : each.value.permission
+  )
+
+  lifecycle {
+    precondition {
+      condition     = contains(local.predefined_roles, each.value.permission) || contains(keys(local.custom_roles), each.value.permission)
+      error_message = "Permission '${each.value.permission}' on repository '${each.value.repository}' is neither a predefined GitHub role (pull, triage, push, maintain, admin) nor defined under 'custom_roles' in ${var.teams_file}."
+    }
+
+    precondition {
+      condition     = contains(local.predefined_roles, each.value.permission) || var.enable_custom_roles
+      error_message = "Custom role '${each.value.permission}' cannot be assigned to '${each.value.repository}' while enable_custom_roles is false (requires GitHub Enterprise Cloud)."
+    }
+  }
 }
