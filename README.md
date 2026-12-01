@@ -18,7 +18,7 @@ Edit [`teams.yaml`](./teams.yaml), open a Pull Request to preview the `terraform
 
 ## YAML Schema (`teams.yaml`)
 
-Currently declares two root-level teams (`team01` and `team02`) with empty memberships:
+Currently declares two root-level teams (`team01` and `team02`) with member and repository assignments:
 
 ```yaml
 teams:
@@ -26,18 +26,22 @@ teams:
     description: "Root-level team 01"
     privacy: closed # "closed" or "secret"
     maintainers: [] # GitHub usernames (must be active org members)
-    members: [] # GitHub usernames (must be active org members; org owners belong under maintainers)
-    repositories: {} # e.g. repo-test-01: push (pull | triage | push | maintain | admin)
+    members: # GitHub usernames (must be active org members; org owners belong under maintainers)
+      - MarcAureleCoste
+    repositories: # pull | triage | push | maintain | admin
+      repo-test-01: push
 
   team02:
     description: "Root-level team 02"
     privacy: closed
     maintainers: []
-    members: []
-    repositories: {}
+    members:
+      - 8p2e8mik
+    repositories:
+      repo-test-02: push
 ```
 
-When you add users later, Terraform automatically verifies via `data "github_membership"` that every username is already an **active** member of `CycloTestOrg` (and prevents assigning an Org Owner to `members`, which GitHub would force back to `maintainer`).
+Terraform automatically verifies via `data "github_membership"` that every username is already an **active** member of `CycloTestOrg` (and prevents assigning an Org Owner to `members`, which GitHub would force back to `maintainer`).
 
 ## Setup Required Before Running CI
 

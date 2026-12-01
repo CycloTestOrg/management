@@ -1,21 +1,21 @@
 # yaml-language-server: $schema=./schemas/teams.schema.json
 # Declarative GitHub teams configuration for CycloTestOrg.
-#
-# Right now only root-level teams are created. Once organization members are
-# added and accept their invites, populate `maintainers`, `members`, and
-# `repositories` (e.g. repo-test-01, repo-test-02).
 
 teams:
   team01:
     description: "Root-level team 01"
     privacy: closed
     maintainers: []
-    members: []
-    repositories: {}
+    members:
+      - MarcAureleCoste
+    repositories:
+      repo-test-01: push
 
   team02:
     description: "Root-level team 02"
     privacy: closed
     maintainers: []
-    members: []
-    repositories: {}
+    members:
+      - 8p2e8mik
+    repositories:
+      repo-test-02: push
