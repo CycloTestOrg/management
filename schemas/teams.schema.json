@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/CycloTestOrg/management/schemas/teams.schema.json",
+  "title": "GitHub Organization Teams Configuration",
+  "description": "Declarative schema for managing GitHub teams, team memberships, and repository permissions.",
+  "type": "object",
+  "required": ["teams"],
+  "additionalProperties": false,
+  "properties": {
+    "teams": {
+      "type": "object",
+      "description": "Map of team display names to their configuration.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "Short description shown on the team's GitHub page.",
+            "default": ""
+          },
+          "privacy": {
+            "type": "string",
+            "enum": ["closed", "secret"],
+            "description": "Team visibility: 'closed' (visible to all org members) or 'secret'.",
+            "default": "closed"
+          },
+          "notification_setting": {
+            "type": "string",
+            "enum": ["notifications_enabled", "notifications_disabled"],
+            "description": "Whether @team mentions send notifications to members.",
+            "default": "notifications_enabled"
+          },
+          "maintainers": {
+            "type": "array",
+            "description": "GitHub usernames assigned the team 'maintainer' role.",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$"
+            },
+            "uniqueItems": true,
+            "default": []
+          },
+          "members": {
+            "type": "array",
+            "description": "GitHub usernames assigned the team 'member' role.",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$"
+            },
+            "uniqueItems": true,
+            "default": []
+          },
+          "repositories": {
+            "type": "object",
+            "description": "Map of repository name (within the organization) to permission level.",
+            "additionalProperties": {
+              "type": "string",
+              "enum": ["pull", "triage", "push", "maintain", "admin"]
+            },
+            "default": {}
+          }
+        }
+      }
+    }
+  }
+}

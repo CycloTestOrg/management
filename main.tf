@@ -1,0 +1,91 @@
+locals {
+  raw_config = yamldecode(file("${path.module}/${var.teams_file}"))
+  teams      = try(local.raw_config.teams, {})
+
+  # Flatten team -> members and maintainers into a single map keyed by "<team>:<username>".
+  # Maintainers are merged second so they take precedence if a username is listed twice.
+  team_memberships = merge(concat([{}], [
+    for team_name, cfg in local.teams : merge(
+      {
+        for username in try(cfg.members, []) :
+        "${team_name}:${username}" => {
+          team_name = team_name
+          username  = username
+          role      = "member"
+        }
+      },
+      {
+        for username in try(cfg.maintainers, []) :
+        "${team_name}:${username}" => {
+          team_name = team_name
+          username  = username
+          role      = "maintainer"
+        }
+      },
+    )
+  ])...)
+
+  # Unique set of users referenced across all teams (empty until users are added to teams.yaml).
+  all_team_users = toset([for m in local.team_memberships : m.username])
+
+  # Flatten team -> repository permission grants into a map keyed by "<team>:<repo>".
+  team_repositories = merge(concat([{}], [
+    for team_name, cfg in local.teams : {
+      for repo_name, permission in try(cfg.repositories, {}) :
+      "${team_name}:${repo_name}" => {
+        team_name  = team_name
+        repository = repo_name
+        permission = permission
+      }
+    }
+  ])...)
+}
+
+# Verify that every user referenced in teams.yaml belongs to the organization.
+# Makes 0 API calls while no users are configured in teams.yaml.
+data "github_membership" "users" {
+  for_each = var.verify_org_membership ? local.all_team_users : toset([])
+
+  organization = var.github_org
+  username     = each.value
+}
+
+# 1. Root-level GitHub teams
+resource "github_team" "teams" {
+  for_each = local.teams
+
+  name                 = each.key
+  description          = try(each.value.description, "")
+  privacy              = try(each.value.privacy, "closed")
+  notification_setting = try(each.value.notification_setting, "notifications_enabled")
+}
+
+# 2. Team memberships (maintainers & members)
+resource "github_team_membership" "memberships" {
+  for_each = local.team_memberships
+
+  team_id  = github_team.teams[each.value.team_name].id
+  username = each.value.username
+  role     = each.value.role
+
+  lifecycle {
+    precondition {
+      condition     = !var.verify_org_membership || try(data.github_membership.users[each.value.username].state, "") == "active"
+      error_message = "User '${each.value.username}' must be an active member of '${var.github_org}' before being added to team '${each.value.team_name}'."
+    }
+
+    precondition {
+      condition     = !var.verify_org_membership || each.value.role == "maintainer" || try(data.github_membership.users[each.value.username].role, "") != "admin"
+      error_message = "User '${each.value.username}' is an organization owner in '${var.github_org}' and must be listed under 'maintainers', not 'members'."
+    }
+  }
+}
+
+# 3. Repository permission assignments
+resource "github_team_repository" "repositories" {
+  for_each = local.team_repositories
+
+  team_id    = github_team.teams[each.value.team_name].id
+  repository = each.value.repository
+  permission = each.value.permission
+}
