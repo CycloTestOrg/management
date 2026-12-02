@@ -29,6 +29,24 @@ output "subteams" {
   }
 }
 
+output "discovered_repositories_by_topic" {
+  description = "Non-archived organization repositories discovered per configured topic (after exclusions)."
+  value       = local.discovered_repositories_by_topic
+}
+
+output "resolved_repository_assignments" {
+  description = "Effective team-to-repository permission assignments with their origin ('topic' or 'explicit') and matched topics."
+  value = {
+    for key, grant in local.team_repositories : key => {
+      team_name      = grant.team_name
+      repository     = grant.repository
+      permission     = grant.permission
+      source         = grant.source
+      matched_topics = grant.matched_topics
+    }
+  }
+}
+
 output "membership_count" {
   description = "Total number of team membership assignments managed."
   value       = length(github_team_membership.memberships)

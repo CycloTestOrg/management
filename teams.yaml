@@ -1,8 +1,21 @@
 # yaml-language-server: $schema=./schemas/teams.schema.json
-# Declarative GitHub custom repository roles and teams configuration for CycloTestOrg.
+# Declarative GitHub custom repository roles, topic-based access policies,
+# and teams configuration for CycloTestOrg.
+
+# Role precedence (lowest -> highest) used when a repository carries multiple
+# topics that grant the SAME team DIFFERENT roles.
+# Explicit entries under `teams.<name>.repositories` always take precedence
+# (use `none` to explicitly suppress a topic-inherited grant on a single repo).
+role_priority:
+  - pull
+  - reviewer
+  - triage
+  - push
+  - maintain
+  - admin
 
 # Custom repository roles are created when `enable_custom_roles = true`
-# (requires GitHub Enterprise Cloud).
+# (requires GitHub Enterprise Cloud or GitHub Enterprise Server).
 # Note: `base_role: read` allows viewing code, commenting, and submitting Approve /
 # Request Changes reviews without pushing or merging. Binding approvals for branch
 # protection required reviews still require `write` (`push`) access on GitHub.
@@ -15,6 +28,32 @@ custom_roles:
       - add_label
       - add_assignee
 
+# Predefined repository topics -> team & role access policies.
+# Any non-archived repository in the organization tagged with one of these topics
+# is automatically discovered by Terraform and receives the team grants below.
+# Note: `management` is excluded globally via `var.excluded_repositories`.
+topics:
+  project-alpha:
+    description: "Repositories belonging to Project Alpha"
+    exclude: []
+    teams:
+      team01: push
+      team02: pull # switch to `reviewer` when enable_custom_roles = true
+
+  project-beta:
+    description: "Repositories belonging to Project Beta"
+    exclude: []
+    teams:
+      team02: push
+      team03: pull # switch to `reviewer` when enable_custom_roles = true
+
+  platform:
+    description: "Shared platform and infrastructure repositories"
+    exclude: []
+    teams:
+      team03: push
+      subteam01: pull
+
 teams:
   team01:
     description: "Root-level team 01"
@@ -22,6 +61,8 @@ teams:
     maintainers: []
     members:
       - MarcAureleCoste
+    # Explicit per-repo grants & overrides (higher precedence than `topics`;
+    # set a repo to `none` to opt it out of a topic-inherited grant).
     repositories:
       repo-test-01: push
 
