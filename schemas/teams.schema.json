@@ -1,17 +1,37 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/CycloTestOrg/management/schemas/teams.schema.json",
-  "title": "GitHub Organization Teams & Custom Roles Configuration",
-  "description": "Declarative schema for managing GitHub custom repository roles, root teams, subteams, team memberships, and repository permissions.",
+  "title": "GitHub Organization Teams, Topics & Custom Roles Configuration",
+  "description": "Declarative schema for managing GitHub custom repository roles, topic-based repository access policies, root teams, subteams, team memberships, and per-repository overrides.",
   "type": "object",
   "required": ["teams"],
   "additionalProperties": false,
   "properties": {
+    "role_priority": {
+      "type": "array",
+      "description": "Ordered list of role names from lowest to highest privilege. Used to resolve conflicts when a repository carries multiple topics granting different roles to the same team.",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/roleName"
+      }
+    },
     "custom_roles": {
       "type": "object",
-      "description": "Map of custom repository role names to their definitions (requires GitHub Enterprise Cloud and enable_custom_roles = true).",
+      "description": "Map of custom repository role names to their definitions (requires GitHub Enterprise Cloud or GitHub Enterprise Server and enable_custom_roles = true).",
       "additionalProperties": {
         "$ref": "#/$defs/customRole"
+      },
+      "default": {}
+    },
+    "topics": {
+      "type": "object",
+      "description": "Predefined catalog of GitHub repository topics mapped to the teams and roles automatically granted on matching non-archived repositories. Add an 'enum' to $defs.topicName to enforce a strict organization-wide allowlist.",
+      "propertyNames": {
+        "$ref": "#/$defs/topicName"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/topicPolicy"
       },
       "default": {}
     },
@@ -24,6 +44,19 @@
     }
   },
   "$defs": {
+    "roleName": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9 _-]{0,61}$",
+      "description": "A predefined GitHub repository role (pull, triage, push, maintain, admin) or a custom role name defined under custom_roles."
+    },
+    "topicName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50,
+      "pattern": "^[a-z0-9][a-z0-9-]{0,49}$",
+      "description": "GitHub repository topic name (lowercase alphanumeric and hyphens, max 50 chars). Add an 'enum' list here to strictly enforce your organization's predefined topics."
+    },
     "customRole": {
       "type": "object",
       "description": "Custom organization repository role inheriting a base role plus fine-grained permissions.",
@@ -52,6 +85,37 @@
         }
       }
     },
+    "topicPolicy": {
+      "type": "object",
+      "description": "Access policy automatically applied to every non-archived repository carrying this topic.",
+      "required": ["teams"],
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": "string",
+          "description": "Human-readable description of what repositories this topic represents.",
+          "default": ""
+        },
+        "exclude": {
+          "type": "array",
+          "description": "Repository names to skip even if they carry this topic.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true,
+          "default": []
+        },
+        "teams": {
+          "type": "object",
+          "description": "Map of team (or subteam) name to the role granted on repositories matching this topic.",
+          "minProperties": 1,
+          "additionalProperties": {
+            "$ref": "#/$defs/roleName"
+          }
+        }
+      }
+    },
     "usernameList": {
       "type": "array",
       "items": {
@@ -63,11 +127,9 @@
     },
     "repositoryPermissions": {
       "type": "object",
-      "description": "Map of repository name (within the organization) to a predefined role (pull, triage, push, maintain, admin) or a custom role name defined under custom_roles.",
+      "description": "Map of repository name (within the organization) to a predefined role (pull, triage, push, maintain, admin), a custom role name defined under custom_roles, or 'none' to explicitly suppress a topic-inherited grant.",
       "additionalProperties": {
-        "type": "string",
-        "minLength": 1,
-        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9 _-]{0,61}$"
+        "$ref": "#/$defs/roleName"
       },
       "default": {}
     },

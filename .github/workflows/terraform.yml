@@ -17,6 +17,13 @@ on:
         options:
           - plan
           - apply
+  repository_dispatch:
+    types:
+      - reconcile-repos
+  # Optional: uncomment after configuring a remote Terraform backend in versions.tf
+  # so newly created repositories / topic changes are reconciled automatically.
+  # schedule:
+  #   - cron: "0 * * * *"
 
 permissions:
   contents: read
@@ -29,7 +36,7 @@ concurrency:
 jobs:
   terraform:
     name: Terraform Validate / Plan / Apply
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
 
     steps:
       - name: Checkout repository
@@ -61,15 +68,34 @@ jobs:
           predefined_roles = {"pull", "triage", "push", "maintain", "admin"}
           custom_roles = set((data.get("custom_roles") or {}).keys())
           valid_roles = predefined_roles | custom_roles
+          valid_repo_overrides = valid_roles | {"none"}
+
+          all_teams = set()
+          for team_name, team_cfg in (data.get("teams") or {}).items():
+              all_teams.add(team_name)
+              for sub_name in (team_cfg.get("subteams") or {}).keys():
+                  all_teams.add(sub_name)
 
           ref_errors = []
+
+          for idx, role in enumerate(data.get("role_priority") or []):
+              if role not in valid_roles:
+                  ref_errors.append(f"role_priority[{idx}]: unknown role '{role}'")
+
+          for topic_name, topic_cfg in (data.get("topics") or {}).items():
+              for team_name, perm in (topic_cfg.get("teams") or {}).items():
+                  if team_name not in all_teams:
+                      ref_errors.append(f"topics.{topic_name}.teams.{team_name}: unknown team '{team_name}'")
+                  if perm not in valid_roles:
+                      ref_errors.append(f"topics.{topic_name}.teams.{team_name}: unknown role '{perm}'")
+
           for team_name, team_cfg in (data.get("teams") or {}).items():
               for repo, perm in (team_cfg.get("repositories") or {}).items():
-                  if perm not in valid_roles:
+                  if perm not in valid_repo_overrides:
                       ref_errors.append(f"teams.{team_name}.repositories.{repo}: unknown role '{perm}'")
               for sub_name, sub_cfg in (team_cfg.get("subteams") or {}).items():
                   for repo, perm in (sub_cfg.get("repositories") or {}).items():
-                      if perm not in valid_roles:
+                      if perm not in valid_repo_overrides:
                           ref_errors.append(f"teams.{team_name}.subteams.{sub_name}.repositories.{repo}: unknown role '{perm}'")
 
           if ref_errors:
@@ -112,7 +138,10 @@ jobs:
         if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.action == 'plan')
         env:
           GITHUB_TOKEN: ${{ secrets.ORG_ADMIN_TOKEN }}
+          TF_VAR_github_org: ${{ vars.GITHUB_ORG || github.repository_owner }}
+          TF_VAR_github_base_url: ${{ vars.GITHUB_BASE_URL || (github.api_url != 'https://api.github.com' && format('{0}/', github.api_url) || '') }}
           TF_VAR_enable_custom_roles: ${{ vars.ENABLE_CUSTOM_ROLES || 'false' }}
+          TF_VAR_enable_topic_discovery: ${{ vars.ENABLE_TOPIC_DISCOVERY || 'true' }}
         run: terraform plan -input=false -no-color
         continue-on-error: true
 
@@ -195,8 +224,11 @@ jobs:
 
       - name: Terraform Apply
         id: apply
-        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.action == 'apply')
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.action == 'apply') || github.event_name == 'repository_dispatch' || github.event_name == 'schedule'
         env:
           GITHUB_TOKEN: ${{ secrets.ORG_ADMIN_TOKEN }}
+          TF_VAR_github_org: ${{ vars.GITHUB_ORG || github.repository_owner }}
+          TF_VAR_github_base_url: ${{ vars.GITHUB_BASE_URL || (github.api_url != 'https://api.github.com' && format('{0}/', github.api_url) || '') }}
           TF_VAR_enable_custom_roles: ${{ vars.ENABLE_CUSTOM_ROLES || 'false' }}
+          TF_VAR_enable_topic_discovery: ${{ vars.ENABLE_TOPIC_DISCOVERY || 'true' }}
         run: terraform apply -auto-approve -input=false -no-color

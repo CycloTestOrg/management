@@ -31,6 +31,7 @@ terraform {
 }
 
 provider "github" {
-  owner = var.github_org
-  # Reads GITHUB_TOKEN from the environment (set via secrets.ORG_ADMIN_TOKEN in CI).
+  owner    = var.github_org
+  base_url = var.github_base_url != "" ? var.github_base_url : null
+  # Reads GITHUB_TOKEN (and optionally GITHUB_BASE_URL) from the environment.
 }
