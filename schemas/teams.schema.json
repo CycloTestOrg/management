@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Product Teams Configuration",
+  "description": "Strict per-product teams.yaml schema enforcing viewers, users, and admins sub-teams.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "viewers": {
+      "$ref": "#/$defs/userList",
+      "description": "GitHub usernames granted read-only (pull) access to the product and its component repositories."
+    },
+    "users": {
+      "$ref": "#/$defs/userList",
+      "description": "GitHub usernames granted write (push) access to the product and its component repositories."
+    },
+    "admins": {
+      "$ref": "#/$defs/userList",
+      "description": "GitHub usernames granted admin access to the product and its component repositories."
+    }
+  },
+  "$defs": {
+    "userList": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$"
+          }
+        }
+      ]
+    }
+  }
+}

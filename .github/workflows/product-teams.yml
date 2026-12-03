@@ -1,0 +1,250 @@
+name: Product GitHub Teams (Terraform)
+
+on:
+  workflow_call:
+    inputs:
+      management_ref:
+        description: "Git ref (branch, tag, or SHA) of the management repository containing the shared Terraform configuration."
+        type: string
+        required: false
+        default: main
+      product_name:
+        description: "Optional product name override (defaults to the calling repository name)."
+        type: string
+        required: false
+        default: ""
+      action:
+        description: "Manual dispatch action ('plan' or 'apply'). Ignored on push and pull_request events."
+        type: string
+        required: false
+        default: ""
+      runner_label:
+        description: "GitHub Actions runner label."
+        type: string
+        required: false
+        default: ubuntu-latest
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: product-teams-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  terraform:
+    name: Terraform (${{ inputs.product_name || github.event.repository.name }})
+    runs-on: ${{ inputs.runner_label || 'ubuntu-latest' }}
+    steps:
+      - name: Checkout Product Repository
+        uses: actions/checkout@v4
+        with:
+          path: product
+
+      - name: Checkout Management Repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/management
+          ref: ${{ inputs.management_ref }}
+          path: management
+          token: ${{ secrets.ORG_ADMIN_TOKEN || github.token }}
+
+      - name: Validate teams.yaml and README.md
+        env:
+          PRODUCT_NAME: ${{ inputs.product_name || github.event.repository.name }}
+        run: |
+          python3 -m pip install --quiet pyyaml jsonschema
+          python3 - <<'EOF'
+          import json
+          import os
+          import re
+          import sys
+          import yaml
+          from jsonschema import Draft202012Validator
+
+          teams_path = "product/teams.yaml"
+          schema_path = "management/schemas/teams.schema.json"
+          readme_path = "product/README.md"
+          product_name = os.environ["PRODUCT_NAME"]
+
+          if not os.path.isfile(teams_path):
+              print(f"::error::Missing required '{teams_path}' in product repository.")
+              sys.exit(1)
+
+          with open(schema_path, "r", encoding="utf-8") as f:
+              schema = json.load(f)
+
+          with open(teams_path, "r", encoding="utf-8") as f:
+              data = yaml.safe_load(f)
+
+          if data is None:
+              data = {}
+
+          validator = Draft202012Validator(schema)
+          errors = sorted(validator.iter_errors(data), key=lambda e: list(e.path))
+          if errors:
+              for err in errors:
+                  path = ".".join(str(p) for p in err.path) or "<root>"
+                  print(f"::error file=teams.yaml::Schema validation error at '{path}': {err.message}")
+              sys.exit(1)
+
+          print("teams.yaml is valid against management/schemas/teams.schema.json")
+
+          components = []
+          if os.path.isfile(readme_path):
+              with open(readme_path, "r", encoding="utf-8") as f:
+                  readme = f.read()
+              sec_match = re.search(
+                  r"(?ms)^##[ \t]+Component Repositories[ \t]*\r?\n(.*?)(?:\r?\n##[ \t]+|\Z)",
+                  readme,
+              )
+              if sec_match:
+                  section = sec_match.group(1)
+                  item_re = re.compile(
+                      r"(?m)^[ \t]*[-*][ \t]+(?:\[([A-Za-z0-9._-]+)\]\([^)]+\)|`([A-Za-z0-9._-]+)`|([A-Za-z0-9._-]+))(?:[ \t]+.*)?\r?$"
+                  )
+                  for m in item_re.finditer(section):
+                      repo = next(g for g in m.groups() if g)
+                      if repo not in components:
+                          components.append(repo)
+
+          managed_repos = [product_name] + [r for r in components if r != product_name]
+          print(f"Product: {product_name}")
+          print(f"Managed repositories ({len(managed_repos)}): {', '.join(managed_repos)}")
+          EOF
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          cli_config_credentials_token: ${{ secrets.TF_API_TOKEN }}
+
+      - name: Terraform Format Check
+        id: fmt
+        working-directory: management
+        run: terraform fmt -check -recursive
+        continue-on-error: true
+
+      - name: Terraform Init
+        id: init
+        working-directory: management
+        run: terraform init -input=false -no-color
+
+      - name: Terraform Validate
+        id: validate
+        working-directory: management
+        run: terraform validate -no-color
+
+      - name: Verify ORG_ADMIN_TOKEN is configured
+        env:
+          ORG_ADMIN_TOKEN: ${{ secrets.ORG_ADMIN_TOKEN }}
+        run: |
+          if [ -z "$ORG_ADMIN_TOKEN" ]; then
+            echo "::error::Secret ORG_ADMIN_TOKEN is not set. Configure it as an Organization Actions secret (recommended) or as a repository secret on this product repository."
+            exit 1
+          fi
+
+      - name: Terraform Plan
+        id: plan
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.action != 'apply')
+        working-directory: management
+        env:
+          GITHUB_TOKEN: ${{ secrets.ORG_ADMIN_TOKEN }}
+          TF_VAR_product_name: ${{ inputs.product_name || github.event.repository.name }}
+          TF_VAR_github_org: ${{ vars.GITHUB_ORG || github.repository_owner }}
+          TF_VAR_github_base_url: ${{ vars.GITHUB_BASE_URL || (github.api_url != 'https://api.github.com' && format('{0}/', github.api_url) || '') }}
+          TF_VAR_teams_file: ${{ github.workspace }}/product/teams.yaml
+          TF_VAR_readme_file: ${{ github.workspace }}/product/README.md
+        run: terraform plan -input=false -no-color
+        continue-on-error: true
+
+      - name: Comment Plan on Pull Request
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        env:
+          PLAN_STDOUT: ${{ steps.plan.outputs.stdout }}
+          PLAN_STDERR: ${{ steps.plan.outputs.stderr }}
+          FMT_OUTCOME: ${{ steps.fmt.outcome }}
+          INIT_OUTCOME: ${{ steps.init.outcome }}
+          VALIDATE_OUTCOME: ${{ steps.validate.outcome }}
+          PLAN_OUTCOME: ${{ steps.plan.outcome }}
+          PRODUCT_NAME: ${{ inputs.product_name || github.event.repository.name }}
+        with:
+          script: |
+            const marker = "<!-- terraform-product-teams-plan -->";
+            const rawOutput = [process.env.PLAN_STDOUT, process.env.PLAN_STDERR]
+              .filter((s) => s && s.trim().length > 0)
+              .join("\n\n") || "No output captured.";
+            const maxLen = 60000;
+            const planOutput = rawOutput.length > maxLen
+              ? `${rawOutput.slice(0, maxLen)}\n\n... (output truncated)`
+              : rawOutput;
+
+            const body = [
+              marker,
+              `### Terraform Plan — \`${process.env.PRODUCT_NAME}\``,
+              "",
+              `- **Format (\`terraform fmt\`)**: \`${process.env.FMT_OUTCOME}\``,
+              `- **Init (\`terraform init\`)**: \`${process.env.INIT_OUTCOME}\``,
+              `- **Validate (\`terraform validate\`)**: \`${process.env.VALIDATE_OUTCOME}\``,
+              `- **Plan (\`terraform plan\`)**: \`${process.env.PLAN_OUTCOME}\``,
+              "",
+              "<details><summary>Show Plan</summary>",
+              "",
+              "```terraform",
+              planOutput,
+              "```",
+              "",
+              "</details>",
+            ].join("\n");
+
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number,
+            });
+            const existing = comments.find(
+              (c) => c.user.type === "Bot" && c.body && c.body.includes(marker)
+            );
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner,
+                repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number,
+                body,
+              });
+            }
+
+      - name: Check Format and Plan Status
+        if: steps.fmt.outcome == 'failure' || steps.plan.outcome == 'failure'
+        run: |
+          if [ "${{ steps.fmt.outcome }}" = "failure" ]; then
+            echo "::error::Terraform files in management are not properly formatted. Run 'terraform fmt -recursive'."
+          fi
+          if [ "${{ steps.plan.outcome }}" = "failure" ]; then
+            echo "::error::Terraform plan failed."
+          fi
+          exit 1
+
+      - name: Terraform Apply
+        id: apply
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.action == 'apply')
+        working-directory: management
+        env:
+          GITHUB_TOKEN: ${{ secrets.ORG_ADMIN_TOKEN }}
+          TF_VAR_product_name: ${{ inputs.product_name || github.event.repository.name }}
+          TF_VAR_github_org: ${{ vars.GITHUB_ORG || github.repository_owner }}
+          TF_VAR_github_base_url: ${{ vars.GITHUB_BASE_URL || (github.api_url != 'https://api.github.com' && format('{0}/', github.api_url) || '') }}
+          TF_VAR_teams_file: ${{ github.workspace }}/product/teams.yaml
+          TF_VAR_readme_file: ${{ github.workspace }}/product/README.md
+        run: terraform apply -auto-approve -input=false -no-color
