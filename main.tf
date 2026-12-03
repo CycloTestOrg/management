@@ -98,11 +98,10 @@ data "github_repository" "product_repos" {
 
 # 1. Parent team for the product (container team; no direct repo permissions so child teams don't inherit elevated access)
 resource "github_team" "product" {
-  name                      = "team-${var.product_name}"
-  description               = "Parent team for product ${var.product_name}"
-  privacy                   = "closed"
-  notification_setting      = "notifications_enabled"
-  create_default_maintainer = false
+  name                 = "team-${var.product_name}"
+  description          = "Parent team for product ${var.product_name}"
+  privacy              = "closed"
+  notification_setting = "notifications_enabled"
 
   lifecycle {
     precondition {
@@ -116,12 +115,11 @@ resource "github_team" "product" {
 resource "github_team" "subteams" {
   for_each = local.subteam_specs
 
-  name                      = each.value.name
-  description               = each.value.description
-  privacy                   = "closed"
-  notification_setting      = "notifications_enabled"
-  parent_team_id            = github_team.product.id
-  create_default_maintainer = false
+  name                 = each.value.name
+  description          = each.value.description
+  privacy              = "closed"
+  notification_setting = "notifications_enabled"
+  parent_team_id       = github_team.product.id
 }
 
 # 3. Sub-team memberships (auto-maps org owners to 'maintainer' to match GitHub's behavior and avoid drift)
